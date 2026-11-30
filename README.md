@@ -18,6 +18,10 @@ Rails' built-in driver (`bin/rails credentials:diff`) decrypts both sides of a d
 gem "redacted_credential_diff"
 ```
 
+In a project already enrolled in Rails' credentials diffing, where `.gitattributes` names `rails_credentials`, that is the whole setup. The driver Rails installed is pointed at the redacting command the next time the app loads.
+
+In a project that is not, or to name the driver explicitly:
+
 ```
 bin/rails redacted_credential_diff:enroll
 git commit .gitattributes
@@ -34,7 +38,7 @@ Git splits a diff driver into two parts.
 - `.gitattributes` is committed and names the driver for each credentials file. `enroll` assigns `diff=redacted_credentials`, replacing Rails' `diff=rails_credentials` entries.
 - The driver's command lives in each clone's `.git/config`, which cannot be committed. A Railtie writes it whenever the app loads in a development or test checkout.
 
-Git then calls `bundle exec redacted_credential_diff <path>` once for each side of a diff and compares the two outputs itself. The command never sees both sides; it only renders one file.
+Git then calls `bundle exec redacted_credential_diff <path>` once for each side of a diff and compares the two outputs itself. The command never sees both sides; it only renders one file. Where it cannot run, the installed driver prints the file as stored, because git aborts the whole diff when a driver fails.
 
 The command does not load the Rails app. It decrypts with `ActiveSupport::EncryptedConfiguration` and finds the key by Rails' naming convention: `config/credentials/<name>.key` for `config/credentials/<name>.yml.enc` when that key exists, otherwise `config/master.key`. `RAILS_MASTER_KEY` takes precedence, as in Rails.
 
@@ -57,17 +61,34 @@ The result is checked before it is printed: it must parse to the same keys as th
 | Gem installed, app loaded at least once | Redacted |
 | Fresh clone, app never loaded | Encrypted file as stored |
 | No encryption key available | Encrypted file as stored |
-| Branch that predates the gem | `fatal: unable to read files to diff` |
-| Clone already holding Rails' driver, app not loaded since the gem was added, on a branch that predates the gem | Decrypted |
+| Branch that predates the gem | Encrypted file as stored |
+| Gem removed from the project | Encrypted file as stored |
 
-Once the app has loaded in a checkout, none of its branches print decrypted credentials. The Railtie also points Rails' `rails_credentials` driver at the redacting command; on a branch where that command does not exist, git aborts the diff. Having the driver defined also stops `bin/rails credentials:edit` from installing the decrypting one.
+Once the app has loaded in a clone, none of its branches print decrypted credentials. The Railtie also points Rails' `rails_credentials` driver at the redacting command, which covers branches whose `.gitattributes` still names it. Having that driver defined also stops `bin/rails credentials:edit` from installing the decrypting one.
 
-The last row is the gap: a clone that ran `credentials:edit` before the gem arrived keeps Rails' decrypting driver until the app next loads there, and that driver still applies on branches whose `.gitattributes` names it.
+## Removing
+
+```
+bin/rails redacted_credential_diff:unenroll
+git commit .gitattributes
+```
+
+Then remove the gem from the Gemfile. `unenroll` takes the driver out of `.gitattributes` and out of the current clone's git config, leaving credentials files with no diff driver, as Rails generates a project.
+
+The driver's command stays in every other clone's git config, where it prints the encrypted file once the gem is gone. Rails does not replace it, so each clone removes it by hand:
+
+```
+git config --unset diff.redacted_credentials.textconv
+git config --unset diff.rails_credentials.textconv
+```
+
+`bin/rails credentials:diff --enroll` then restores Rails' decrypting diffs.
 
 ## Limits
 
 - This covers git's diff output only. `bin/rails credentials:show` and `credentials:edit` are unchanged.
 - `git diff --no-textconv` and hosted diff views bypass the driver and show the encrypted file.
+- Until the app first loads in a clone with the gem installed, that clone keeps whatever driver it already had.
 - Key names are printed. A file whose keys are themselves sensitive, such as a map keyed by customer, still shows them.
 - Identical values under different keys share a fingerprint.
 - Each side of a diff starts `bundle exec`, so `git log -p` across a long credentials history is slow.

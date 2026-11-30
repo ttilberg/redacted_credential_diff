@@ -17,7 +17,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_PAGER=cat
 export GIT_AUTHOR_NAME=e2e GIT_AUTHOR_EMAIL=e2e@example.com GIT_COMMITTER_NAME=e2e GIT_COMMITTER_EMAIL=e2e@example.com
 unset RAILS_MASTER_KEY RAILS_ENV BUNDLE_GEMFILE RUBYOPT VISUAL
 
-command="bundle exec redacted_credential_diff"
+command="$(ruby -I "$gem_root/lib" -r redacted_credential_diff/diff_driver -e 'print RedactedCredentialDiff::DiffDriver::COMMAND')"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 shows() { grep -q -- "$2" <<<"$1" || fail "$3"; }
@@ -98,8 +98,18 @@ EDITOR=true bin/rails credentials:edit > /dev/null
 hides "$(git log -p --all)" "S3CR3T" "git log -p prints credentials while .gitattributes names Rails' driver"
 git checkout -q HEAD -- .gitattributes
 
-# A branch that predates the gem cannot run the command; git aborts the diff.
+# A branch that predates the gem cannot run the command, which then prints
+# the file as stored rather than failing the diff.
 git checkout -q before
-hides "$(git log -p --all 2>&1 || true)" "S3CR3T" "git log -p prints credentials on a branch that predates the gem"
+earlier="$(git log -p --all)" || fail "git log -p fails on a branch that predates the gem"
+hides "$earlier" "S3CR3T" "git log -p prints credentials on a branch that predates the gem"
+git checkout -q -
+
+# Unenrolling leaves no driver behind in this clone.
+bin/rails redacted_credential_diff:unenroll > /dev/null
+[ -z "$(driver redacted_credentials)" ] || fail "unenroll left the redacted_credentials driver defined"
+[ -z "$(driver rails_credentials)" ] || fail "unenroll left the rails_credentials driver defined"
+hides "$(cat .gitattributes)" "credentials" "unenroll left a credentials entry in .gitattributes"
+hides "$(git log -p --all)" "S3CR3T" "git log -p prints credentials after unenrolling"
 
 echo "PASS: Rails $rails_version"
