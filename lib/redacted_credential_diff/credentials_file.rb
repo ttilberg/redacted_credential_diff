@@ -38,8 +38,12 @@ module RedactedCredentialDiff
       end
 
       def encrypted
-        @encrypted ||= ActiveSupport::EncryptedConfiguration.new \
-          config_path: @path, key_path: key_path, env_key: "RAILS_MASTER_KEY", raise_if_missing_key: false
+        @encrypted ||= ActiveSupport::EncryptedConfiguration.new(
+          config_path: @path,
+          key_path: key_path,
+          env_key: "RAILS_MASTER_KEY",
+          raise_if_missing_key: false
+        )
       end
 
       # config/credentials/production.yml.enc is encrypted with
