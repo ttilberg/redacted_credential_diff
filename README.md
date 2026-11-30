@@ -9,7 +9,7 @@ A git diff driver for Rails encrypted credentials that shows which keys changed 
 +  token: <redacted 1c0e77a2>
 ```
 
-Rails' built-in driver (`bin/rails credentials:diff`) decrypts both sides of a diff, so `git diff`, `git show` and `git log -p` print credentials in full. That output ends up in terminal scrollback, CI logs and the transcripts of any tool that ran the command. This gem replaces the decrypted text with a redacted rendering of the same file.
+Rails' built-in driver (`bin/rails credentials:diff`) decrypts both sides of a diff, so `git diff`, `git show` and `git log -p` print credentials in full. When an agent calls `git diff`, the beans are unexpectedly spilled. This gem meets in the middle: Attempt to decrypt the file (Rails current behavior), but redact the values. The values get hashed so that diffs still show.
 
 ## Setup
 
@@ -26,8 +26,6 @@ In a project that is not, or to name the driver explicitly:
 bin/rails redacted_credential_diff:enroll
 git commit .gitattributes
 ```
-
-`enroll` is run once per project. Nothing is run per developer.
 
 Requires Rails 7.0 or later and Ruby 3.2 or later.
 
